@@ -1,0 +1,3 @@
+pytest-homeassistant-custom-component==0.13.375
+# Keeps the harness compatible with the Home Assistant release above.
+habluetooth==7.1.2

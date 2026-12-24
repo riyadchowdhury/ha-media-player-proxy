@@ -1,0 +1,78 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Media Player Proxy",
+        "description": "Sources are in priority order. The first one listed wins when several are playing.",
+        "data": {
+          "name": "Name",
+          "sources": "Source media players",
+          "tmdb_api_key": "TMDB API key (optional)",
+          "poster_cache_mb": "TMDB poster cache size (0 disables)"
+        }
+      },
+      "player": {
+        "title": "Source type",
+        "description": "How should artwork be found for {source}?",
+        "data": {
+          "type": "Type"
+        }
+      },
+      "kodi": {
+        "title": "Kodi connection",
+        "description": "Web server settings of the Kodi instance behind {source}.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "no_sources": "Select at least one media player."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Edit proxy",
+        "description": "Sources are in priority order. The first one listed wins when several are playing.",
+        "data": {
+          "name": "Name",
+          "sources": "Source media players",
+          "tmdb_api_key": "TMDB API key (optional)",
+          "poster_cache_mb": "TMDB poster cache size (0 disables)"
+        }
+      },
+      "player": {
+        "title": "Source type",
+        "description": "How should artwork be found for {source}?",
+        "data": {
+          "type": "Type"
+        }
+      },
+      "kodi": {
+        "title": "Kodi connection",
+        "description": "Web server settings of the Kodi instance behind {source}.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "no_sources": "Select at least one media player."
+    }
+  },
+  "selector": {
+    "player_type": {
+      "options": {
+        "auto": "Auto (player picture, then TMDB)",
+        "kodi": "Kodi (posters from Kodi, then player picture, then TMDB)"
+      }
+    }
+  }
+}

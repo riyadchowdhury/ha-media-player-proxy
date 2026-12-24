@@ -1,0 +1,174 @@
+# Media Player Proxy
+
+A Home Assistant custom integration that creates one virtual `media_player`
+entity. It mirrors whichever of your real players is active and always supplies
+the best artwork it can find. Point a "now playing" poster display at the proxy
+and it needs no other changes.
+
+## Why
+
+A poster display reads a single `media_player` entity and shows its artwork. Two
+gaps make that unreliable:
+
+1. **Apple TV.** The Apple TV integration reports title and playback state for
+   apps such as Netflix, but some of those apps provide no artwork, so the
+   entity has no picture even though something is clearly playing.
+2. **Kodi.** The Kodi integration only exposes Kodi's `thumbnail` for the playing
+   item, never the `art` map. When Kodi's thumbnail extraction has run, that
+   thumbnail is a frame grab from the video file instead of the poster, even
+   though Kodi's library has the correct poster.
+
+## Requirements
+
+Home Assistant 2025.8.0 or newer. No Python packages are installed.
+
+## Installation
+
+### HACS (custom repository)
+
+1. In Home Assistant open **HACS**.
+2. Open the menu in the top right and choose **Custom repositories**.
+3. Add `https://github.com/riyadchowdhury/ha-media-player-proxy` with type
+   **Integration**.
+4. Search for **Media Player Proxy**, choose **Download**, then restart Home
+   Assistant.
+
+### Manual
+
+1. Copy `custom_components/media_player_proxy` into the `custom_components`
+   folder of your Home Assistant configuration directory.
+2. Restart Home Assistant.
+
+## Configuration
+
+Go to **Settings > Devices & services > Add integration** and pick **Media
+Player Proxy**. There is no YAML configuration.
+
+1. **Name** of the proxy. The entity id follows from it.
+2. **Source media players**, in priority order (drag to reorder).
+3. **TMDB API key** (optional). A v3 API key or a v4 read access token from
+   [themoviedb.org](https://www.themoviedb.org/settings/api).
+4. **TMDB poster cache size** in MB (default 200, `0` disables the cache).
+5. For each source, its **type**: `Auto` or `Kodi`.
+6. For each Kodi source: **host**, **port** (default 8080), **username** (default
+   `kodi`) and **password**. In Kodi, "Allow remote control via HTTP" must be on
+   (**Settings > Services > Control**).
+
+Use **Configure** on the integration later to change any of these. Create the
+integration again if you want a second proxy.
+
+## Worked example
+
+The names and address below are placeholders. Use your own entities and the
+address of your own Kodi.
+
+Sources, in order:
+
+| Source | Type | Kodi settings |
+| --- | --- | --- |
+| `media_player.living_room_apple_tv` (Apple TV) | Auto | |
+| `media_player.living_room_kodi` (CoreELEC or other Kodi box) | Kodi | host `192.168.1.50`, port `8080`, your username and password |
+
+The result, `media_player.media_player_proxy`, shows:
+
+* the Apple TV when it plays, with TMDB posters filling in for Netflix,
+* the Kodi player when it plays, with real posters fetched from Kodi itself,
+* `idle` otherwise.
+
+A poster kiosk such as Showtime (now-showing-ha add-on, v3.0.1) is then pointed
+at this single entity with its `player` pin, with no other changes.
+
+## How it behaves
+
+### Source selection
+
+* A playing source beats a paused one. `buffering` counts as playing.
+* Among sources in the same state, the one listed first wins.
+* With nothing playing or paused the proxy is `idle`, or `off` when every source
+  is off or unavailable.
+
+State changes are followed as they happen. Nothing is polled.
+
+### Controls
+
+Commands go to the active source. With no active source, `turn_on` goes to the
+first source and `turn_off` to all of them.
+
+The proxy advertises the active source's features, limited to the commands it can
+forward: power, play, pause, stop, next, previous, volume, mute, source selection
+and play media. Seek, shuffle set, repeat set and media browsing are not offered.
+
+### Artwork resolution order
+
+The first hit wins:
+
+1. **Kodi** (Kodi sources only). The playing item's art is read over JSON-RPC, in
+   this order: `poster`, `season.poster`, `tvshow.poster`, `fanart`,
+   `tvshow.fanart`, `thumb`. The season and show entries let TV episodes show a
+   poster instead of a frame grab.
+2. **Native.** The source entity's own picture, if it has one.
+3. **TMDB** (only with an API key). An exact title match, ignoring case and
+   punctuation. TV episodes use the show poster. Music is never looked up.
+
+The state is published at once and the artwork follows when a lookup finishes.
+Results are cached for 6 hours, misses and failures for 5 minutes. A failed
+lookup is retried at the next state change of the source after that.
+
+The `active_source` and `art_source` (`native`, `kodi`, `tmdb` or `none`)
+attributes show what the proxy is doing.
+
+### Poster cache
+
+TMDB posters are downloaded once, at original size, to
+`.cache/media_player_proxy/` in your Home Assistant configuration directory and
+served from there. When the cache is over its size limit the least recently used
+posters are deleted. If a download fails, or the cache size is `0`, the public
+TMDB image URL is used instead. Removing the integration deletes its cache.
+
+### The artwork HTTP view
+
+Kodi's web server is usually password protected, so Home Assistant could not
+fetch a Kodi image URL itself. The integration downloads the image with your
+credentials and serves it, like cached TMDB posters, at
+`/api/media_player_proxy_art/<token>/<image id>`.
+
+This view does **not** require authentication. It is protected by a random token
+in the path, created for each proxy every time it loads, and it only serves the
+few most recent posters. Anyone who can reach Home Assistant and has the full URL
+can see that image. The URL appears in the entity's attributes in Home Assistant.
+
+## Troubleshooting
+
+| Symptom | Cause |
+| --- | --- |
+| Log says Kodi `HTTP 401` | Kodi username or password is missing or wrong. |
+| Log says Kodi `ClientConnectorError` or `TimeoutError` | Kodi is off, or host or port is wrong. |
+| A frame grab instead of a poster on Kodi | The Kodi lookup failed (check the log), or the library item has no poster. |
+| No TMDB art | No API key is configured, or TMDB has no exact title match. |
+
+For more detail:
+
+```yaml
+logger:
+  logs:
+    custom_components.media_player_proxy: debug
+```
+
+Your Kodi password and TMDB key are stored in the config entry and are never
+logged.
+
+## Development
+
+```bash
+python3.14 -m venv .venv
+.venv/bin/pip install -r requirements_test.txt
+.venv/bin/pytest
+```
+
+## Attribution
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+## License
+
+MIT
