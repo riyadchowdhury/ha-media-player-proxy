@@ -6,6 +6,7 @@ from typing import Any
 
 import aiohttp
 
+from ..const import TMDB_TTL
 from .base import ArtProvider, ArtQuery, ArtResult
 from .cache import PosterCache
 from .parsing import pick_tmdb_poster, tmdb_searches
@@ -22,6 +23,7 @@ class TmdbArtProvider(ArtProvider):
     """Fill gaps with TMDB posters."""
 
     name = "tmdb"
+    ttl = TMDB_TTL
 
     def __init__(
         self,

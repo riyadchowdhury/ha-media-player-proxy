@@ -22,4 +22,6 @@ ATTR_ACTIVE_SOURCE: Final = "active_source"
 ATTR_ART_SOURCE: Final = "art_source"
 
 POSITIVE_TTL: Final = 6 * 60 * 60
+# A title keeps the same TMDB poster, unlike a Kodi library item.
+TMDB_TTL: Final = 90 * 24 * 60 * 60
 NEGATIVE_TTL: Final = 5 * 60

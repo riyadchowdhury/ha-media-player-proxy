@@ -5,7 +5,7 @@ from collections.abc import Sequence
 import logging
 import time
 
-from ..const import NEGATIVE_TTL, POSITIVE_TTL
+from ..const import NEGATIVE_TTL
 from .base import ArtProvider, ArtQuery, ArtResult
 
 __all__ = ["ArtProvider", "ArtQuery", "ArtResolver", "ArtResult"]
@@ -59,7 +59,7 @@ class ArtResolver:
                     # A provider must never break the entity.
                     _LOGGER.exception("Artwork provider %s failed", provider.name)
                     result = None
-                ttl = POSITIVE_TTL if result else NEGATIVE_TTL
+                ttl = provider.ttl if result else NEGATIVE_TTL
                 cached = (time.monotonic() + ttl, result)
                 self._cache[key] = cached
                 while len(self._cache) > _MAX_ENTRIES:

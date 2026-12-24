@@ -3,6 +3,8 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
+from ..const import POSITIVE_TTL
+
 
 @dataclass(frozen=True)
 class ArtQuery:
@@ -56,6 +58,7 @@ class ArtProvider(ABC):
 
     name: str
     local: bool = False
+    ttl: int = POSITIVE_TTL
 
     def supports(self, query: ArtQuery) -> bool:
         """Return whether this provider applies to the query."""

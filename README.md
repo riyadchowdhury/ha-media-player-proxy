@@ -117,7 +117,9 @@ The first hit wins:
    punctuation. TV episodes use the show poster. Music is never looked up.
 
 The state is published at once and the artwork follows when a lookup finishes.
-Results are cached for 6 hours, misses and failures for 5 minutes. A failed
+TMDB matches are remembered for 90 days, Kodi results for 6 hours, and
+misses and failures for 5 minutes. These lookups are held in memory, so a restart
+repeats them. Downloaded posters stay on disk (see below). A failed
 lookup is retried at the next state change of the source after that.
 
 The `active_source` and `art_source` (`native`, `kodi`, `tmdb` or `none`)
@@ -127,7 +129,7 @@ attributes show what the proxy is doing.
 
 TMDB posters are downloaded once, at original size, to
 `.cache/media_player_proxy/` in your Home Assistant configuration directory and
-served from there. When the cache is over its size limit the least recently used
+served from there. They do not expire by age. When the cache is over its size limit the least recently used
 posters are deleted. If a download fails, or the cache size is `0`, the public
 TMDB image URL is used instead. Removing the integration deletes its cache.
 
