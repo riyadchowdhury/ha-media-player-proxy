@@ -38,6 +38,10 @@ class TmdbArtProvider(ArtProvider):
         self._cache = cache
         self._run = run_in_executor
 
+    def supports(self, query: ArtQuery) -> bool:
+        """Respect Apple TV app rules."""
+        return query.rule is None or query.rule.lookups
+
     async def async_get_art(self, query: ArtQuery) -> ArtResult | None:
         """Return the poster URL for an exact title match."""
         searches = tmdb_searches(query.content_type, query.title, query.series_title)

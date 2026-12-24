@@ -26,14 +26,17 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import ProxyConfigEntry
+from .app_rules import AppRule, is_menu_preview, match_rule, resolve_title
 from .art_providers import ArtQuery, ArtResolver, ArtResult
-from .art_providers.native import absolute_url
+from .art_providers.native import absolute_url, picture_id
 from .art_providers.plex_matching import looks_like_rating_key
 from .art_providers.plex_resolver import PlexResolver
 from .const import (
     ATTR_ACTIVE_SOURCE,
+    ATTR_APP_RULE,
     ATTR_ART_SOURCE,
     ATTR_PLEX_RATING_KEY,
+    ATTR_TITLE_SOURCE,
     CONF_PLAYERS,
     CONF_SOURCES,
     CONF_TYPE,
@@ -70,6 +73,7 @@ _MIRRORED = {
     name: name
     for name in (
         "media_title",
+        "media_artist",
         "media_series_title",
         "media_season",
         "media_episode",
@@ -120,6 +124,8 @@ class MediaPlayerProxy(MediaPlayerEntity):
         self._lookups: set[tuple] = set()
         self._plex_key: str | None = None
         self._plex_item: tuple | None = None
+        self._title_source: str | None = None
+        self._rule: AppRule | None = None
         self._attr_unique_id = entry.entry_id
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
@@ -164,7 +170,9 @@ class MediaPlayerProxy(MediaPlayerEntity):
         snapshots = [
             SourceSnapshot(
                 source,
-                state.state if (state := states.get(source)) else "unavailable",
+                self._selectable_state(state)
+                if (state := states.get(source))
+                else "unavailable",
                 state.last_changed.timestamp() if state else 0,
             )
             for source in self._source_ids
@@ -188,23 +196,63 @@ class MediaPlayerProxy(MediaPlayerEntity):
             if active
             else MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
         )
+        self._rule = (
+            match_rule(attributes.get("app_id"))
+            if active and self._is_apple_tv(active.entity_id)
+            else None
+        )
+        self._attr_media_title, self._title_source = resolve_title(
+            attributes.get("media_title"),
+            attributes.get("media_artist"),
+            attributes.get("app_name"),
+            self._rule,
+        )
         query = self._query(active) if active else None
         self._update_art(query)
         self._update_plex(query)
         if self._plex_key:
             self._attr_media_content_id = self._plex_key
 
+    def _platform(self, entity_id: str) -> str | None:
+        entity = er.async_get(self.hass).async_get(entity_id)
+        return entity.platform if entity else None
+
+    def _is_apple_tv(self, entity_id: str) -> bool:
+        return self._platform(entity_id) == "apple_tv"
+
+    def _selectable_state(self, state: State) -> str:
+        """Treat an Apple TV menu preview as nothing playing."""
+        attributes = state.attributes
+        if (
+            state.state in ("playing", "paused", "buffering")
+            and self._is_apple_tv(state.entity_id)
+            and is_menu_preview(
+                attributes.get("media_duration"),
+                attributes.get("media_title"),
+                attributes.get("media_artist"),
+            )
+        ):
+            return "idle"
+        return state.state
+
     def _query(self, active: State) -> ArtQuery:
         attributes = active.attributes
+        content_type = _text(attributes.get("media_content_type"))
+        # Video apps that name the item in media_artist may call it music.
+        if self._rule and self._rule.lookups and content_type == "music":
+            content_type = "video"
         return ArtQuery(
             entity_id=active.entity_id,
-            title=_text(attributes.get("media_title")),
+            # A placeholder title is for display only, never for searching.
+            title=None if self._title_source == "app_name" else self._attr_media_title,
             series_title=_text(attributes.get("media_series_title")),
             content_id=_text(attributes.get("media_content_id")),
-            content_type=_text(attributes.get("media_content_type")),
+            content_type=content_type,
             season=_text(attributes.get("media_season")),
             episode=_text(attributes.get("media_episode")),
             entity_picture=attributes.get("entity_picture"),
+            app_id=_text(attributes.get("app_id")),
+            rule=self._rule,
         )
 
     @callback
@@ -215,16 +263,25 @@ class MediaPlayerProxy(MediaPlayerEntity):
             return
         result, pending = self._data.resolver.peek(query)
         # While refreshing an expired lookup for the same item, keep its picture.
-        if not (pending and query.cache_key == self._art_key):
+        # A gated picture that changed is a new item: it has not been judged.
+        item = query.cache_key
+        if query.rule and query.rule.gate and query.entity_picture:
+            item = (*item, picture_id(query.entity_picture))
+        if not (pending and item == self._art_key):
             self._set_art(result)
-        self._art_key = query.cache_key
+        self._art_key = item
         if pending:
-            self._start_lookup(("art", *query.cache_key), self._data.resolver, query)
+            self._start_lookup(("art", *item), self._data.resolver, query)
 
     @callback
     def _update_plex(self, query: ArtQuery | None) -> None:
         plex = self._data.plex
-        if plex is None or query is None or self._is_plex_item(query):
+        if (
+            plex is None
+            or query is None
+            or (query.rule and not query.rule.lookups)
+            or self._is_plex_item(query)
+        ):
             self._plex_key = self._plex_item = None
             return
         item = (*query.cache_key, query.content_id)
@@ -239,8 +296,7 @@ class MediaPlayerProxy(MediaPlayerEntity):
     def _is_plex_item(self, query: ArtQuery) -> bool:
         """Return whether the source already provides a Plex ratingKey."""
         player = self._entry.data[CONF_PLAYERS].get(query.entity_id, {})
-        entity = er.async_get(self.hass).async_get(query.entity_id)
-        platform = entity.platform if entity else None
+        platform = self._platform(query.entity_id)
         if platform == "plex":
             return True
         if player.get(CONF_TYPE) == TYPE_KODI or platform in _NEVER_PLEX:
@@ -310,6 +366,8 @@ class MediaPlayerProxy(MediaPlayerEntity):
             ATTR_ACTIVE_SOURCE: self._active,
             ATTR_ART_SOURCE: self._art.art_source if self._art else "none",
             ATTR_PLEX_RATING_KEY: self._plex_key,
+            ATTR_TITLE_SOURCE: self._title_source,
+            ATTR_APP_RULE: self._rule.name if self._rule else "none",
         }
 
     async def _async_forward(

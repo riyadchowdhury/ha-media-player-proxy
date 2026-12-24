@@ -34,11 +34,11 @@ class ArtResolver:
                 if result := provider.peek(query):
                     return result, False
                 continue
-            cached = self._cache.get((provider.name, *query.cache_key))
+            cached = self._cache.get((provider.name, *provider.cache_key(query)))
             if cached is None or cached[0] <= time.monotonic():
                 return None, True
             if cached[1]:
-                return cached[1], False
+                return provider.present(query, cached[1]), False
         return None, False
 
     async def async_resolve(self, query: ArtQuery) -> None:
@@ -50,7 +50,7 @@ class ArtResolver:
                 if provider.peek(query):
                     return
                 continue
-            key = (provider.name, *query.cache_key)
+            key = (provider.name, *provider.cache_key(query))
             cached = self._cache.get(key)
             if cached is None or cached[0] <= time.monotonic():
                 try:

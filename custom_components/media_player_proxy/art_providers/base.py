@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
+from ..app_rules import AppRule
 from ..const import POSITIVE_TTL
 
 
@@ -18,6 +19,9 @@ class ArtQuery:
     season: str | None
     episode: str | None
     entity_picture: str | None
+    app_id: str | None = None
+    # Set for Apple TV sources only.
+    rule: AppRule | None = None
 
     @property
     def cache_key(self) -> tuple[str | None, ...]:
@@ -29,6 +33,7 @@ class ArtQuery:
             self.series_title,
             self.season,
             self.episode,
+            self.app_id,
         )
 
 
@@ -63,6 +68,14 @@ class ArtProvider(ABC):
     def supports(self, query: ArtQuery) -> bool:
         """Return whether this provider applies to the query."""
         return True
+
+    def cache_key(self, query: ArtQuery) -> tuple:
+        """Key under which this provider's answer is cached."""
+        return query.cache_key
+
+    def present(self, query: ArtQuery, result: ArtResult) -> ArtResult:
+        """Turn a cached answer into the one to show now."""
+        return result
 
     async def async_get_year(self, query: ArtQuery) -> int | None:
         """Return the release year of the playing item, if this provider knows."""

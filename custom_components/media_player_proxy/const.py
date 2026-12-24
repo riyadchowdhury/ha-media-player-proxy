@@ -22,6 +22,8 @@ DEFAULT_KODI_USERNAME: Final = "kodi"
 
 ATTR_ACTIVE_SOURCE: Final = "active_source"
 ATTR_ART_SOURCE: Final = "art_source"
+ATTR_TITLE_SOURCE: Final = "title_source"
+ATTR_APP_RULE: Final = "app_rule"
 ATTR_PLEX_RATING_KEY: Final = "plex_rating_key"
 
 POSITIVE_TTL: Final = 6 * 60 * 60

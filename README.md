@@ -108,7 +108,8 @@ and play media. Seek, shuffle set, repeat set and media browsing are not offered
 
 ### Artwork resolution order
 
-The first hit wins:
+For players other than Apple TV (see
+[Apple TV app compatibility](#apple-tv-app-compatibility)) the first hit wins:
 
 1. **Kodi** (Kodi sources only). The playing item's art is read over JSON-RPC, in
    this order: `poster`, `season.poster`, `tvshow.poster`, `fanart`,
@@ -124,8 +125,8 @@ misses and failures for 5 minutes. These lookups are held in memory, so a restar
 repeats them. Downloaded posters stay on disk (see below). A failed
 lookup is retried at the next state change of the source after that.
 
-The `active_source` and `art_source` (`native`, `kodi`, `tmdb` or `none`)
-attributes show what the proxy is doing.
+The `active_source`, `art_source` (`native`, `kodi`, `tmdb`, `asset` or `none`),
+`title_source` and `app_rule` attributes show what the proxy is doing.
 
 ### Plex metadata
 
@@ -180,6 +181,58 @@ This view does **not** require authentication. It is protected by a random token
 in the path, created for each proxy every time it loads, and it only serves the
 few most recent posters. Anyone who can reach Home Assistant and has the full URL
 can see that image. The URL appears in the entity's attributes in Home Assistant.
+
+## Apple TV app compatibility
+
+Apps report very different things through Home Assistant's Apple TV
+integration. These were measured on a real Apple TV:
+
+| App | `app_id` | Title | Native art | Plex lookup |
+| --- | --- | --- | --- | --- |
+| Netflix | `com.netflix.Netflix` | None. No title, artist, duration, position or content id | None | Not applicable |
+| HBO Max | `com.wbd.stream` | `media_title` is empty, the title is in `media_artist` | 200x200 square app tile | Works once a title exists |
+| Paramount+ | `com.cbsvideo.app` | Proper title | 600x338 landscape frame | Matched |
+| Disney+ | `com.disney.disneyplus` | Proper title | 600x450 landscape frame | No match when not in the library (correct) |
+| YouTube | `com.google.ios.youtube` | Video title, channel in `media_artist` | None | Never run |
+| Plex | `com.plexapp.plex` | Proper title | 1365x2048 poster | Matched |
+| Prime Video | `com.amazon.aiv.AIVApp` | Proper title | 450x600 poster, low resolution | Matched |
+| Apple TV app | Various | Proper title | About 1000x1500 poster | Matched |
+
+### What the proxy does
+
+**Titles** (all sources): `media_title` if there is one, otherwise
+`media_artist`, otherwise the app name. The app name is a placeholder for display
+and is never searched for. `title_source` shows which was used (`native`,
+`artist` or `app_name`).
+
+**Art gate** (Apple TV only): the app's own picture is used only if it is a
+portrait JPEG or PNG at least 500 px wide.
+
+| Rule (`app_rule`) | Apps | Artwork | TMDB and Plex |
+| --- | --- | --- | --- |
+| `netflix` | Netflix | Bundled Netflix card, title "Netflix" | No |
+| `youtube` | YouTube | Bundled YouTube card, real video title | No |
+| `hbo_max`, `paramount_plus`, `disney_plus`, `prime_video`, `plex`, `apple_tv_app` | As named | Own art if it passes the gate, else TMDB, else own art anyway | Yes |
+| `generic` | Everything else | Own art if it passes the gate, else bundled Apple TV card | No |
+
+The Apple TV app's identifiers (`com.apple.TVWatchList`, `com.apple.TVMovies`,
+`com.apple.TVShows`) were not part of the measurements. If yours reports a
+different `app_id`, it gets the generic rule.
+
+**Netflix limitation:** Netflix exposes no playback metadata to any third-party
+client. The Netflix card is the intended display.
+
+**Menu previews:** backing out of a movie can leave the Apple TV `paused` on a
+short promo for the app's home page. An item shorter than 240 seconds with no
+title and no artist is ignored, so the proxy goes `idle` unless something else is
+playing.
+
+Rules apply to sources provided by the Apple TV integration. Other players,
+including Kodi, are not affected. Adding an app is one entry in `app_rules.py`.
+
+The bundled cards are plain text cards, not official artwork. Netflix, YouTube
+and Apple TV are trademarks of their owners, and this project is not affiliated
+with them.
 
 ## Troubleshooting
 

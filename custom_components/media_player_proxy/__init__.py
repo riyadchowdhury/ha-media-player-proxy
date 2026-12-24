@@ -19,9 +19,10 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .art_providers import ArtProvider, ArtResolver
+from .art_providers.asset import AssetArtProvider
 from .art_providers.cache import PosterCache
 from .art_providers.kodi import KodiArtProvider
-from .art_providers.native import NativeArtProvider
+from .art_providers.native import GatedNativeArtProvider, NativeArtProvider
 from .art_providers.plex_resolver import PlexResolver
 from .art_providers.tmdb import TmdbArtProvider
 from .const import (
@@ -81,6 +82,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ProxyConfigEntry) -> boo
         if (player := entry.data[CONF_PLAYERS].get(entity_id, {})).get(CONF_TYPE)
         == TYPE_KODI
     ]
+    providers.append(GatedNativeArtProvider(hass))
     providers.append(NativeArtProvider(hass))
     if api_key := entry.data.get(CONF_TMDB_API_KEY):
         size = entry.data.get(CONF_CACHE_SIZE, DEFAULT_CACHE_SIZE) * 1024 * 1024
@@ -88,6 +90,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ProxyConfigEntry) -> boo
         providers.append(
             TmdbArtProvider(session, api_key, cache, hass.async_add_executor_job)
         )
+    # Apple TV fallbacks, after TMDB has had its chance.
+    providers.append(AssetArtProvider())
+    providers.append(NativeArtProvider(hass, apple_tv=True))
 
     plex = None
     if (url := entry.data.get(CONF_PLEX_URL)) and (
