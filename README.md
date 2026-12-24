@@ -5,6 +5,12 @@ entity. It mirrors whichever of your real players is active and always supplies
 the best artwork it can find. Point a "now playing" poster display at the proxy
 and it needs no other changes.
 
+It was made to work with poster display add-ons such as
+[Showtime for Home Assistant (now-showing-ha)](https://github.com/rusty4444/now-showing-ha),
+a full-screen cinema marquee. That add-on is a separate project by its own
+author. The proxy is a standard `media_player` entity, so other displays can use
+it too.
+
 ## Why
 
 A poster display reads a single `media_player` entity and shows its artwork. Two
