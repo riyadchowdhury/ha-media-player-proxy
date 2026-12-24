@@ -55,8 +55,10 @@ Player Proxy**. There is no YAML configuration.
 3. **TMDB API key** (optional). A v3 API key or a v4 read access token from
    [themoviedb.org](https://www.themoviedb.org/settings/api).
 4. **TMDB poster cache size** in MB (default 200, `0` disables the cache).
-5. For each source, its **type**: `Auto` or `Kodi`.
-6. For each Kodi source: **host**, **port** (default 8080), **username** (default
+5. **Plex server URL** and **X-Plex-Token** (optional, both needed). See
+   [Plex metadata](#plex-metadata).
+6. For each source, its **type**: `Auto` or `Kodi`.
+7. For each Kodi source: **host**, **port** (default 8080), **username** (default
    `kodi`) and **password**. In Kodi, "Allow remote control via HTTP" must be on
    (**Settings > Services > Control**).
 
@@ -125,6 +127,40 @@ lookup is retried at the next state change of the source after that.
 The `active_source` and `art_source` (`native`, `kodi`, `tmdb` or `none`)
 attributes show what the proxy is doing.
 
+### Plex metadata
+
+Showtime's Plex features (ratings badges, genre chips, the codec and HDR box,
+and fanart backdrops on pause) need a Plex ratingKey in the player's
+`media_content_id`. Only Home Assistant's Plex integration provides one. When you
+enter a Plex server URL and token, the proxy finds the playing item in your Plex
+library and presents its ratingKey as its own `media_content_id`. Showtime needs
+Plex configured on its side, and no other changes. Backdrops start working too.
+
+Set the URL to your server's address, for example `http://192.168.1.60:32400`.
+To find your token, see
+[Plex's instructions](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
+
+Leave either field empty and `media_content_id` always passes through unchanged.
+The state is published with the source's own id first, and updated when the
+lookup finishes. The `plex_rating_key` attribute shows the result.
+
+**Matching is conservative.** No badges are better than wrong badges.
+
+* Titles must match exactly, ignoring case and punctuation.
+* For Kodi sources the year is read from Kodi and must agree with Plex.
+* Movies are searched by title. Two candidates that the year cannot separate
+  (for example the same film in two libraries) give no match.
+* TV is searched by series title. The proxy uses the matching episode, found by
+  season and episode number, and falls back to the show.
+* Plex players are passed through untouched, as are numeric and `plex://` ids
+  from any player other than Kodi and Apple TV.
+
+Results are cached for 6 hours, misses and failures for 5 minutes.
+
+**Note:** the codec, resolution and HDR details describe the copy in your Plex
+library. They can differ from the copy another player actually played if the
+libraries differ.
+
 ### Poster cache
 
 TMDB posters are downloaded once, at original size, to
@@ -153,6 +189,7 @@ can see that image. The URL appears in the entity's attributes in Home Assistant
 | Log says Kodi `ClientConnectorError` or `TimeoutError` | Kodi is off, or host or port is wrong. |
 | A frame grab instead of a poster on Kodi | The Kodi lookup failed (check the log), or the library item has no poster. |
 | No TMDB art | No API key is configured, or TMDB has no exact title match. |
+| No Showtime badges, `plex_rating_key` is null | URL or token missing or wrong, Plex unreachable, or no confident match. Turn on debug logging. |
 
 For more detail:
 
@@ -162,7 +199,7 @@ logger:
     custom_components.media_player_proxy: debug
 ```
 
-Your Kodi password and TMDB key are stored in the config entry and are never
+Your Kodi password, TMDB key and Plex token are stored in the config entry and are never
 logged.
 
 ## Development

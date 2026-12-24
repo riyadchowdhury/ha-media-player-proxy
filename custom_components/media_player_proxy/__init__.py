@@ -22,10 +22,13 @@ from .art_providers import ArtProvider, ArtResolver
 from .art_providers.cache import PosterCache
 from .art_providers.kodi import KodiArtProvider
 from .art_providers.native import NativeArtProvider
+from .art_providers.plex_resolver import PlexResolver
 from .art_providers.tmdb import TmdbArtProvider
 from .const import (
     CONF_CACHE_SIZE,
     CONF_PLAYERS,
+    CONF_PLEX_TOKEN,
+    CONF_PLEX_URL,
     CONF_SOURCES,
     CONF_TMDB_API_KEY,
     CONF_TYPE,
@@ -44,6 +47,7 @@ class ProxyData:
     """Runtime data of one config entry."""
 
     resolver: ArtResolver
+    plex: PlexResolver | None = None
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     # key -> (bytes or file path, content type, fallback URL)
     images: OrderedDict[str, tuple[bytes | str, str, str | None]] = field(
@@ -85,7 +89,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ProxyConfigEntry) -> boo
             TmdbArtProvider(session, api_key, cache, hass.async_add_executor_job)
         )
 
-    entry.runtime_data = ProxyData(ArtResolver(providers))
+    plex = None
+    if (url := entry.data.get(CONF_PLEX_URL)) and (
+        token := entry.data.get(CONF_PLEX_TOKEN)
+    ):
+        plex = PlexResolver(session, url, token, providers)
+
+    entry.runtime_data = ProxyData(ArtResolver(providers), plex)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True

@@ -250,7 +250,14 @@ async def test_config_and_options_flow(hass):
     options = hass.config_entries.options
     result = await options.async_init(entry.entry_id)
     result = await options.async_configure(
-        result["flow_id"], {"name": "Renamed", "sources": [KODI], "tmdb_api_key": "abc"}
+        result["flow_id"],
+        {
+            "name": "Renamed",
+            "sources": [KODI],
+            "tmdb_api_key": "abc",
+            "plex_url": "http://plex.test:32400",
+            "plex_token": "tok",
+        },
     )
     result = await options.async_configure(result["flow_id"], {"type": "auto"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -258,4 +265,6 @@ async def test_config_and_options_flow(hass):
     assert entry.title == "Renamed"
     assert entry.data["sources"] == [KODI]
     assert entry.data["tmdb_api_key"] == "abc"
+    assert entry.data["plex_url"] == "http://plex.test:32400"
+    assert entry.data["plex_token"] == "tok"
     assert not entry.options

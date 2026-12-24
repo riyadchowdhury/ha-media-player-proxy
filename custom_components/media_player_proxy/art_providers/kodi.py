@@ -9,7 +9,13 @@ from typing import Any
 import aiohttp
 
 from .base import ArtProvider, ArtQuery, ArtResult
-from .parsing import kodi_base_url, kodi_image_url, pick_kodi_art, pick_kodi_player
+from .parsing import (
+    kodi_base_url,
+    kodi_image_url,
+    pick_kodi_art,
+    pick_kodi_player,
+    pick_kodi_year,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,23 +81,40 @@ class KodiArtProvider(ArtProvider):
             key=hashlib.sha256(url.encode()).hexdigest()[:24],
         )
 
+    async def async_get_year(self, query: ArtQuery) -> int | None:
+        """Return the year of the playing item."""
+        try:
+            item = await self._async_current_item(
+                ["title", "year", "premiered", "firstaired"], ["title", "year"]
+            )
+        except (KodiError, aiohttp.ClientError, TimeoutError, ValueError) as err:
+            _LOGGER.debug("Kodi year unavailable: %s", type(err).__name__)
+            return None
+        return pick_kodi_year(item, query.title)
+
     async def _async_current_art(self) -> str | None:
+        return pick_kodi_art(
+            await self._async_current_item(
+                ["art", "title", "mediatype"], ["art", "title"]
+            )
+        )
+
+    async def _async_current_item(
+        self, properties: list[str], fallback: list[str]
+    ) -> Any:
         players = await self._async_rpc("Player.GetActivePlayers", {})
         if (player_id := pick_kodi_player(players)) is None:
             return None
-        params: dict[str, Any] = {
-            "playerid": player_id,
-            "properties": ["art", "title", "mediatype"],
-        }
+        params: dict[str, Any] = {"playerid": player_id, "properties": properties}
         try:
             result = await self._async_rpc("Player.GetItem", params)
         except KodiError as err:
             if "Invalid params" not in str(err):
                 raise
-            # Some Kodi versions do not accept "mediatype" as a property.
-            params["properties"] = ["art", "title"]
+            # Some Kodi versions do not accept every property.
+            params["properties"] = fallback
             result = await self._async_rpc("Player.GetItem", params)
-        return pick_kodi_art(result.get("item") if isinstance(result, dict) else None)
+        return result.get("item") if isinstance(result, dict) else None
 
     async def _async_rpc(self, method: str, params: dict[str, Any]) -> Any:
         async with self._session.post(

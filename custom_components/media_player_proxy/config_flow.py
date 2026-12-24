@@ -24,6 +24,8 @@ import voluptuous as vol
 from .const import (
     CONF_CACHE_SIZE,
     CONF_PLAYERS,
+    CONF_PLEX_TOKEN,
+    CONF_PLEX_URL,
     CONF_SOURCES,
     CONF_TMDB_API_KEY,
     CONF_TYPE,
@@ -62,6 +64,8 @@ class _ProxySteps(ConfigEntryBaseFlow):
                     CONF_SOURCES: list(dict.fromkeys(user_input[CONF_SOURCES])),
                     CONF_TMDB_API_KEY: user_input.get(CONF_TMDB_API_KEY, "").strip(),
                     CONF_CACHE_SIZE: user_input[CONF_CACHE_SIZE],
+                    CONF_PLEX_URL: user_input.get(CONF_PLEX_URL, "").strip(),
+                    CONF_PLEX_TOKEN: user_input.get(CONF_PLEX_TOKEN, "").strip(),
                     CONF_PLAYERS: {},
                 }
                 self._queue = list(self._data[CONF_SOURCES])
@@ -97,6 +101,8 @@ class _ProxySteps(ConfigEntryBaseFlow):
                     ),
                     vol.Coerce(int),
                 ),
+                vol.Optional(CONF_PLEX_URL): str,
+                vol.Optional(CONF_PLEX_TOKEN): _PASSWORD,
             }
         )
         return self.async_show_form(

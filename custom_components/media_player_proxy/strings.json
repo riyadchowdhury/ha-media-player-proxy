@@ -8,7 +8,9 @@
           "name": "Name",
           "sources": "Source media players",
           "tmdb_api_key": "TMDB API key (optional)",
-          "poster_cache_mb": "TMDB poster cache size (0 disables)"
+          "poster_cache_mb": "TMDB poster cache size (0 disables)",
+          "plex_url": "Plex server URL (optional)",
+          "plex_token": "X-Plex-Token (optional)"
         }
       },
       "player": {
@@ -42,7 +44,9 @@
           "name": "Name",
           "sources": "Source media players",
           "tmdb_api_key": "TMDB API key (optional)",
-          "poster_cache_mb": "TMDB poster cache size (0 disables)"
+          "poster_cache_mb": "TMDB poster cache size (0 disables)",
+          "plex_url": "Plex server URL (optional)",
+          "plex_token": "X-Plex-Token (optional)"
         }
       },
       "player": {

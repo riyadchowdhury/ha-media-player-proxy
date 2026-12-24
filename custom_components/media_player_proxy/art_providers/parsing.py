@@ -42,6 +42,22 @@ def pick_kodi_player(players: Any) -> int | None:
     return (video or valid)[0]["playerid"]
 
 
+def pick_kodi_year(item: Any, title: str | None) -> int | None:
+    """Return the year of a Player.GetItem item, if it is the expected item."""
+    if not isinstance(item, dict):
+        return None
+    found = str(item.get("title") or item.get("label") or "")
+    # Kodi may already have moved on to the next item.
+    if title and normalize_title(found) != normalize_title(title):
+        return None
+    for key in ("firstaired", "premiered"):
+        text = str(item.get(key) or "")[:4]
+        if text.isdigit() and int(text) > 1800:
+            return int(text)
+    year = item.get("year")
+    return year if isinstance(year, int) and year > 1800 else None
+
+
 def kodi_base_url(host: str, port: int) -> str:
     """Return the base URL of the Kodi web server."""
     host = host.strip().removeprefix("http://").rstrip("/")

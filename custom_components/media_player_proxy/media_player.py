@@ -1,6 +1,7 @@
 """The proxy media_player entity."""
 
 from datetime import datetime
+import hashlib
 from typing import Any
 
 from homeassistant.components.media_player import (
@@ -25,14 +26,28 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import ProxyConfigEntry
-from .art_providers import ArtQuery, ArtResult
+from .art_providers import ArtQuery, ArtResolver, ArtResult
 from .art_providers.native import absolute_url
-from .const import ATTR_ACTIVE_SOURCE, ATTR_ART_SOURCE, CONF_SOURCES, DOMAIN
+from .art_providers.plex_matching import looks_like_rating_key
+from .art_providers.plex_resolver import PlexResolver
+from .const import (
+    ATTR_ACTIVE_SOURCE,
+    ATTR_ART_SOURCE,
+    ATTR_PLEX_RATING_KEY,
+    CONF_PLAYERS,
+    CONF_SOURCES,
+    CONF_TYPE,
+    DOMAIN,
+    TYPE_KODI,
+)
 from .files import async_read_image
 from .http import ART_PATH
 from .selection import SourceSnapshot, fallback_state, select_active
 
 _MAX_SERVED_IMAGES = 4
+
+# Numeric content ids from these players are their own, never Plex ratingKeys.
+_NEVER_PLEX = {"kodi", "apple_tv"}
 
 # Only features whose commands the proxy can forward are mirrored.
 _FORWARDED = (
@@ -103,6 +118,8 @@ class MediaPlayerProxy(MediaPlayerEntity):
         self._art: ArtResult | None = None
         self._art_key: tuple | None = None
         self._lookups: set[tuple] = set()
+        self._plex_key: str | None = None
+        self._plex_item: tuple | None = None
         self._attr_unique_id = entry.entry_id
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
@@ -171,16 +188,15 @@ class MediaPlayerProxy(MediaPlayerEntity):
             if active
             else MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
         )
-        self._update_art(active)
+        query = self._query(active) if active else None
+        self._update_art(query)
+        self._update_plex(query)
+        if self._plex_key:
+            self._attr_media_content_id = self._plex_key
 
-    @callback
-    def _update_art(self, active: State | None) -> None:
-        if active is None:
-            self._set_art(None)
-            self._art_key = None
-            return
+    def _query(self, active: State) -> ArtQuery:
         attributes = active.attributes
-        query = ArtQuery(
+        return ArtQuery(
             entity_id=active.entity_id,
             title=_text(attributes.get("media_title")),
             series_title=_text(attributes.get("media_series_title")),
@@ -190,22 +206,65 @@ class MediaPlayerProxy(MediaPlayerEntity):
             episode=_text(attributes.get("media_episode")),
             entity_picture=attributes.get("entity_picture"),
         )
+
+    @callback
+    def _update_art(self, query: ArtQuery | None) -> None:
+        if query is None:
+            self._set_art(None)
+            self._art_key = None
+            return
         result, pending = self._data.resolver.peek(query)
         # While refreshing an expired lookup for the same item, keep its picture.
         if not (pending and query.cache_key == self._art_key):
             self._set_art(result)
         self._art_key = query.cache_key
-        if pending and query.cache_key not in self._lookups:
-            self._lookups.add(query.cache_key)
-            self._entry.async_create_background_task(
-                self.hass, self._async_lookup(query), f"{DOMAIN}_art"
-            )
+        if pending:
+            self._start_lookup(("art", *query.cache_key), self._data.resolver, query)
 
-    async def _async_lookup(self, query: ArtQuery) -> None:
+    @callback
+    def _update_plex(self, query: ArtQuery | None) -> None:
+        plex = self._data.plex
+        if plex is None or query is None or self._is_plex_item(query):
+            self._plex_key = self._plex_item = None
+            return
+        item = (*query.cache_key, query.content_id)
+        rating_key, pending = plex.peek(query)
+        # While refreshing an expired lookup for the same item, keep its key.
+        if not (pending and item == self._plex_item):
+            self._plex_key = rating_key
+        self._plex_item = item
+        if pending:
+            self._start_lookup(("plex", *item), plex, query)
+
+    def _is_plex_item(self, query: ArtQuery) -> bool:
+        """Return whether the source already provides a Plex ratingKey."""
+        player = self._entry.data[CONF_PLAYERS].get(query.entity_id, {})
+        entity = er.async_get(self.hass).async_get(query.entity_id)
+        platform = entity.platform if entity else None
+        if platform == "plex":
+            return True
+        if player.get(CONF_TYPE) == TYPE_KODI or platform in _NEVER_PLEX:
+            return False
+        return looks_like_rating_key(query.content_id)
+
+    @callback
+    def _start_lookup(
+        self, key: tuple, resolver: ArtResolver | PlexResolver, query: ArtQuery
+    ) -> None:
+        if key in self._lookups:
+            return
+        self._lookups.add(key)
+        self._entry.async_create_background_task(
+            self.hass, self._async_lookup(key, resolver, query), f"{DOMAIN}_lookup"
+        )
+
+    async def _async_lookup(
+        self, key: tuple, resolver: ArtResolver | PlexResolver, query: ArtQuery
+    ) -> None:
         try:
-            await self._data.resolver.async_resolve(query)
+            await resolver.async_resolve(query)
         finally:
-            self._lookups.discard(query.cache_key)
+            self._lookups.discard(key)
         # Re-evaluate from current states: playback may have moved on.
         self._update_from_sources()
         self.async_write_ha_state()
@@ -224,6 +283,17 @@ class MediaPlayerProxy(MediaPlayerEntity):
             url = absolute_url(self.hass, f"{ART_PATH}/{self._data.token}/{art.key}")
         self._attr_media_image_url = url
 
+    @property
+    def media_image_hash(self) -> str | None:
+        """Change the picture URL when a ratingKey arrives.
+
+        Showtime reloads an item's Plex backdrop only when the picture changes.
+        """
+        url = self.media_image_url
+        if url is None or not self._plex_key:
+            return super().media_image_hash
+        return hashlib.sha256(f"{url} {self._plex_key}".encode()).hexdigest()[:16]
+
     async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
         """Return locally held bytes directly instead of fetching our own view."""
         if (art := self._art) and (held := art.content or art.path):
@@ -239,6 +309,7 @@ class MediaPlayerProxy(MediaPlayerEntity):
         return {
             ATTR_ACTIVE_SOURCE: self._active,
             ATTR_ART_SOURCE: self._art.art_source if self._art else "none",
+            ATTR_PLEX_RATING_KEY: self._plex_key,
         }
 
     async def _async_forward(

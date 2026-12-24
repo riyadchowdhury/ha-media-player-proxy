@@ -64,6 +64,10 @@ class ArtProvider(ABC):
         """Return whether this provider applies to the query."""
         return True
 
+    async def async_get_year(self, query: ArtQuery) -> int | None:
+        """Return the release year of the playing item, if this provider knows."""
+        return None
+
     def peek(self, query: ArtQuery) -> ArtResult | None:
         """Return the answer of a local provider."""
         return None
